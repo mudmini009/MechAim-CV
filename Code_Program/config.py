@@ -1,9 +1,20 @@
 # config.py
-# MODEL_PATH      = r"model\model1(y5s)\weights\best.pt"
-# MODEL_PATH      = r"model\model2(y5s)\yolov5s_best.pt"
-MODEL_PATH      = r"model\model3(y5m)\yolov5m_best.pt"
-# MODEL_PATH      = r"model\model4(y5l)\yolov5l_best.pt"
-# MODEL_PATH      = r"model\model5(y5x)\yolov5x_best.pt"
+import os
+
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def _resolve_model_path(rel_subpath: str) -> str:
+    """Resolve weights from repo-root models/ while preserving legacy local model/ paths."""
+    legacy_path = os.path.join("model", *rel_subpath.split("/"))
+    if os.path.exists(legacy_path):
+        return legacy_path
+    return os.path.normpath(os.path.join(_BASE_DIR, "..", "models", *rel_subpath.split("/")))
+
+# MODEL_PATH      = _resolve_model_path("model1(y5s)/weights/best.pt")
+# MODEL_PATH      = _resolve_model_path("model2(y5s)/yolov5s_best.pt")
+MODEL_PATH      = _resolve_model_path("model3(y5m)/yolov5m_best.pt")
+# MODEL_PATH      = _resolve_model_path("model4(y5l)/yolov5l_best.pt")
+# MODEL_PATH      = _resolve_model_path("model5(y5x)/yolov5x_best.pt")
 CONFIDENCE      = 0.23
 IMGSZ           = 640
 CENTER_BOX_SIZE = 15 #30

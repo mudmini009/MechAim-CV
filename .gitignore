@@ -10,12 +10,18 @@ models/model5(y5x)/yolov5x_best.pt
 *$py.class
 venv/
 .env
+aimbot_log*.csv
 
-# VS Code ignores
+# Editor & runner artifacts
 .vscode/
+**/.vscode/
+tempCodeRunnerFile.py
+*.log
 
 # PlatformIO ignores
 .pio/
+**/.pio/
 
-# Other
+# OS
 .DS_Store
+Thumbs.db

@@ -1,11 +1,12 @@
 #yeah this is the main code
 # main.py
+import os
 import pathlib as _pl
-_pl.PosixPath = _pl.WindowsPath
+if os.name == "nt":
+    _pl.PosixPath = _pl.WindowsPath
 
 import cv2
 import time
-import os
 print("cwd:", os.getcwd())
 
 from capture        import select_game_window, get_game_capture
@@ -33,7 +34,7 @@ def main():
 
     try:
         while True:
-            frame = next(cap)
+            frame = next(capture)
             boxes, ann = detect_objects(model, frame, IMGSZ)
 
             # annotate + log

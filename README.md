@@ -1,116 +1,150 @@
+# MechAim-CV — Hardware-Based Physical Aimbot
 
----
-# 🤖 MechAim-CV: Hardware-Based Physical Aimbot Using Computer Vision
+A closed-loop robotic mouse-actuation system combining real-time **YOLOv5** target detection, dual-axis **PID** control, **Mecanum inverse kinematics**, and an **ESP32** omnidirectional chassis that physically translates a wireless gaming mouse across the desk.
 
-A hardware-based robotic aimbot that uses real-time object detection (YOLOv5) to physically move a computer mouse. Built as an end-to-end exploration of Computer Vision, PID Control, and Inverse Kinematics.
+Built and evaluated in **KovaaK's Aim Trainer** as an end-to-end study in vision-guided motion control, PWM deadzone linearization, and hardware-in-the-loop tracking latency (`FRA361 — Open Topics`, FIBO, KMUTT).
 
-Tested primarily in **Kovaak's Aim Trainer** to evaluate latency, tracking accuracy, and mechanical constraints without interfering with competitive multiplayer environments.
-
-## 📺 Project Showcase
-
-![Physical Aimbot Showcase](https://github.com/mudmini009/FRA361_Open_Topic/raw/main/final_show_robot.gif)
-
----
-
-## 🚀 System Architecture
-
-Unlike software-based aimbots, this system physically moves the mouse using a custom-built Mecanum-wheeled robot, bypassing traditional software anti-cheat mechanisms.
-
-* **Vision System (PC):** Captures the screen, runs YOLOv5 object detection to find targets, and calculates pixel error `(dx, dy)` from the screen center.
-* **Control System (PC):** A dual-axis PID controller processes the pixel error and computes the required linear velocities `(vx, vy)`. Inverse Kinematics (IK) then translates these velocities into specific speed commands for four Mecanum wheels.
-* **Hardware Execution (ESP32):** The PC sends wheel speed data via Serial to an ESP32 microcontroller, which generates PWM signals for the DRV8833 motor drivers to move the physical mouse.
-* **Clicking Mechanism (PC):** A Python script utilizes `pynput` to simulate realistic "pulse clicks" when the target is centered, reducing latency and simulating human input.
+> **Branches:**
+> - [`main`](https://github.com/mudmini009/MechAim-CV/tree/main) — Complete **hardware robot** system (Python CV/PID/IK + ESP32 firmware + SolidWorks CAD + V100 evaluation).
+> - [`software-only`](https://github.com/mudmini009/MechAim-CV/tree/software-only) — Refactored **software-only** Windows mouse controller (`win32api` + GitHub Actions PyInstaller `.exe` build).
 
 ---
 
-## 📁 Repository Structure
+## Demonstration
+
+![Physical Mecanum Aimbot Tracking Showcase](./media/final_show_robot.gif)
+
+*(Full-resolution recording available at [`media/final_show_robot.mp4`](./media/final_show_robot.mp4).)*
+
+---
+
+## System Architecture
 
 ```text
-📦 FRA361_Open_Topic
- ┣ 📂 archive/              # Legacy test scripts, early prototypes, and V1 learning logs
- ┣ 📂 CAD/                  # SolidWorks design files for the 3D-printed chassis
- ┣ 📂 Code_Program/         # MAIN WORKSPACE: Contains the Python vision loop & ESP32 firmware
- ┣ 📂 DATASET/              # (Ignored via .gitignore) Contains the custom 38k+ image training dataset
- ┣ 📂 documentation/        # Detailed academic reports, research papers, and reflection logs
- ┣ 📂 model_evaluation/     # Training results, confusion matrices, and metrics from Tesla V100 GPU runs
- ┣ 📂 models/               # Trained YOLOv5 weights (.pt) - Includes Small, Medium, and Large
- ┣ 📂 research_testing/     # Scripts for unit testing hardware, PWM deadzones, and software isolation
- ┣ 📜 .gitignore            # Keeps the repo clean of heavy datasets and __pycache__
- ┣ 📜 final show robot.mp4  # Showcase demonstration video
- ┣ 📜 hardware_bom.xlsx     # Bill of Materials (BOM) for the robotic chassis
- ┣ 📜 Presentation.pdf      # High-level slide deck summarizing the project engineering
- ┗ 📜 requirements.txt      # Python dependencies for the vision and control loop
+Window Capture (MSS) ──► YOLOv5m (640px) ──► Aim Point (dx, dy, 25% bbox chest)
+                                                    │
+                                        Deadzone (|e| < 10 px)
+                                                    │
+                                                    ▼
+   ESP32 Firmware ◄── Serial (115200 baud) ◄── Dual-Axis PID ──► Mecanum IK (FL/FR/BL/BR %)
+   (5 kHz PWM, LEDC)       "fl,fr,bl,br\n"     Kp/Ki/Kd gains     normalised [-100, +100]
+         │
+         ▼
+   2× DRV8833 Drivers ──► 4× 1:48 Gear Motors + 48 mm Mecanum Wheels ──► Physical Mouse
+```
 
+1. **Screen Capture & Target Localization (`capture.py`, `detect.py`, `annotator.py`):**
+   - Captures the selected game window via `mss` + `pygetwindow` and runs `yolov5` (`IMGSZ = 640`, `CONFIDENCE = 0.23`).
+   - Selects the bounding box closest to screen center `(cx, cy)`, places the aim point `25%` down from the top edge (`CHEST_Y_FACTOR = 0.25`), and computes `(dx, dy)` pixel error plus overlap inside the `15 × 15 px` center box (`on_target`).
+2. **Dual-Axis PID & Mecanum Inverse Kinematics (`pid.py`, `kinematics.py`, `wheel_control.py`):**
+   - Applies a `10 px` deadzone, then computes translational velocities `(vx, vy)` with tuned gains (`KP_X = 0.18, KI_X = 0.5, KD_X = 15.0` and `KP_Y = 0.13, KI_Y = 0.3, KD_Y = 7.0`).
+   - Projects `(vx, vy, ω = 0)` onto the four omni-wheels (`fl = vy + vx + ω`, `fr = vy - vx - ω`, `bl = vy - vx + ω`, `br = vy + vx - ω`), normalizes to `±100%`, applies motor polarity signs (`FL=+1, FR=-1, BL=-1, BR=+1`), and streams comma-separated percentages over USB Serial (`115200 baud`).
+3. **ESP32 Motor Control & Deadzone Linearization (`Code_Program/esp32/src/main.cpp`):**
+   - Runs 8 independent **5 kHz, 8-bit LEDC PWM** channels across two **DRV8833** dual H-bridge drivers at a `100 Hz` refresh loop (`delay(10)`).
+   - Compensates static gearbox stiction via `percentToPwm()`, mapping `[1..100]%` directly into `[133..255]` PWM counts (`0` maps to `0`).
+4. **Firing & Session Telemetry (`clicker.py`, `logger.py`, `plotter.py`):**
+   - Mode `1` holds left-click while `on_target`; Mode `2` executes `70 ms` pulse-clicks (`142 ms` cycle). On exit (`Z`), plots `(mode, dx, dy)` time-series and saves `aimbot_log.csv`.
+
+### Hardware & Pinout
+
+| Subsystem | Component / Pin Assignment | Specification |
+| :--- | :--- | :--- |
+| **Controller** | ESP32 (38-pin, USB-C) | `115200 baud` UART, 8× LEDC PWM (`5 kHz`, 8-bit) |
+| **Motor Drivers** | 2× DRV8833 Dual H-Bridge | `FL: GPIO 25/26`, `FR: GPIO 27/14`, `BL: GPIO 12/13`, `BR: GPIO 32/33` |
+| **Drivetrain** | 4× 1:48 TT Gear Motors + 48 mm Mecanum Wheels | Custom PETG 3D-printed chassis (`CAD/`) |
+| **Power** | 2× Sony VTC5A 18650 (2600 mAh) + XL4016E1 8A Buck | Regulated motor rail |
+
+Full component pricing and sourcing links are documented in [`documentation/hardware_bom.xlsx`](./documentation/hardware_bom.xlsx).
+
+---
+
+## Model Evaluation & Benchmarks
+
+Trained on custom KovaaK target datasets and validated on **Tesla V100-SXM2-32GB** (`v2i` validation set: **1,042 images**, **1,961 instances**, `imgsz = 640`, `conf = 0.001`, `iou = 0.6`):
+
+| Model | Weights | Params | GFLOPs | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 | V100 Inference |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **YOLOv5s** (`model2`) | `models/model2(y5s)/yolov5s_best.pt` | 7.01M | 15.8 | 0.885 | 0.652 | 0.789 | 0.380 | `2.0 ms` |
+| **YOLOv5m** (`model3`, default) | `models/model3(y5m)/yolov5m_best.pt` | 20.85M | 47.9 | 0.843 | 0.602 | 0.748 | 0.312 | `4.7 ms` |
+| **YOLOv5l** (`model4`) | `models/model4(y5l)/yolov5l_best.pt` | 46.11M | 107.6 | 0.821 | 0.681 | 0.761 | 0.256 | `8.2 ms` |
+| **YOLOv5x** (`model5`*) | *omitted (>100 MB Git limit)* | 86.17M | 203.8 | 0.844 | 0.681 | 0.770 | 0.290 | `14.6 ms` |
+
+- Baseline `model1(y5s)` (`v1i`, 100 epochs): peak **`mAP@0.5 = 0.944`**, final **`0.903`** (`P = 0.917`, `R = 0.841` — see [`models/model1(y5s)/results.png`](./models/model1%28y5s%29/results.png)).
+- Offline clip evaluation (`research_testing/yolo_evaluation/model test.xlsx`, 10 s @ 12 fps): `120/120` frames detected on *Close Fast Colosseum* and *Close Fast Strafes*, `119/119` on *[N] CLS Click*, and `108/119` on *Cata IC Fast Strafes*.
+- *Note:* `YOLOv5x` weights are excluded from Git tracking due to GitHub file size limits and higher latency (`14.6 ms` V100, `>30 ms` desktop) bottlenecking the physical PID loop.
+
+---
+
+## Repository Structure
+
+```text
+MechAim-CV/
+├── CAD/                        # SolidWorks assembly, part files & STEP/IGES models
+│   ├── Assembly.SLDASM         # Top-level chassis assembly
+│   ├── draw part/              # Custom chassis, ESP32 mount & mouse lock parts
+│   └── exist part/             # COTS CAD (Mecanum, DRV8833, TT motor, XL4016, 18650, mouse)
+├── Code_Program/               # Runtime vision/control loop & ESP32 firmware
+│   ├── main.py                 # Host loop (capture → YOLO → PID/IK → serial → click)
+│   ├── config.py               # Model selector, PID gains, serial port & wheel polarity
+│   ├── capture.py / detect.py  # Window selection (MSS) & YOLOv5 inference
+│   ├── annotator.py / distance.py # Chest target point, pixel error & OpenCV HUD
+│   ├── pid.py / kinematics.py / wheel_control.py # Dual-axis PID & Mecanum IK mixer
+│   ├── serial_sender.py / clicker.py # 115200-baud UART stream & pynput firing modes
+│   ├── logger.py / plotter.py  # CSV session logging & post-run Matplotlib charts
+│   └── esp32/                  # PlatformIO firmware (5 kHz LEDC PWM + deadzone map)
+├── models/                     # Trained YOLOv5 weights (.pt) & baseline metrics
+├── model_evaluation/           # Training commands, loss curves & V100 validation logs
+├── research_testing/           # Hardware unit tests, no-serial prototype & clip benchmarks
+├── documentation/              # Final report, learning reflections, Presentation.pdf & BOM
+├── media/                      # Robot tracking demo video (.mp4) & showcase (.gif)
+├── archive/                    # Legacy logs, old draft reports & unused scripts
+└── requirements.txt            # Python dependencies (PyTorch CUDA 12.1, YOLOv5, OpenCV)
 ```
 
 ---
 
-## 🛠️ Getting Started
+## Setup & Usage
 
 ### 1. Prerequisites
+- **Python 3.9–3.11** (tested with PyTorch 2.1 + CUDA 12.1 on RTX 3060)
+- **PlatformIO** (to flash `Code_Program/esp32/`)
+- **Hardware:** ESP32 (38-pin), 2× DRV8833, 4× TT motors + Mecanum wheels, or run without hardware (`SerialSender` automatically falls back to vision/logging-only mode if `SERIAL_PORT` is absent)
 
-* **Python 3.9+** (Tested on PyTorch 2.1 with CUDA 12.1 for RTX 3060).
-* **PlatformIO** (For flashing the microcontroller).
-* A generic ESP32 development board and 4x Yellow TT Motors with Mecanum wheels.
-
-### 2. Software Installation
-
-Clone the repository and install the required Python libraries using the provided requirements file:
+### 2. Flash ESP32 Firmware
 
 ```bash
-git clone https://github.com/mudmini009/FRA361_Open_Topic.git
-cd FRA361_Open_Topic
+cd Code_Program/esp32
+pio run --target upload
+```
+
+Update `SERIAL_PORT` in [`Code_Program/config.py`](./Code_Program/config.py) (default `'COM5'`) to match your OS serial device.
+
+### 3. Install Python Dependencies & Run
+
+```bash
+git clone https://github.com/mudmini009/MechAim-CV.git
+cd MechAim-CV
 pip install -r requirements.txt
 
-```
-
-### 3. Hardware Setup (ESP32)
-
-1. Navigate to `Code_Program/esp32/`.
-2. Open the  `.cpp` firmware file in PlatformIO.
-3. Connect your ESP32 via USB and upload the code.
-4. Refer to `hardware_bom.xlsx` and the `CAD/` folder for assembly and wiring instructions.
-
-### 4. Running the Aimbot
-
-Ensure your Kovaak Aim Trainer window is open. Run the main execution loop:
-
-```bash
 cd Code_Program
 python main.py
-
 ```
 
-*Note: The script will prompt you to enter the name of the game window to bind the screen capture.*
+Select the target game window title when prompted.
+
+### 4. Global Keyboard Controls
+
+| Key | Mode / Action | Behavior |
+| :--- | :--- | :--- |
+| `X` | **Mode 0 — Idle** | Motors zeroed (`[0, 0, 0, 0]`), clicking disabled |
+| `C` | **Mode 1 — Track + Hold** | Tracks target via chassis and holds left mouse button while `on_target` |
+| `V` | **Mode 2 — Track + Pulse** | Tracks target via chassis and sends `70 ms` pulse-clicks while `on_target` |
+| `Z` | **Quit** | Closes serial port, displays `(mode, dx, dy)` plots, writes `aimbot_log.csv` |
 
 ---
 
-## ⌨️ Controls & Modes
+## Academic Context
 
-The system uses global keyboard hooks to allow mode switching even while the game is fully focused.
+Developed for **FRA361 — Open Topics** at the **Institute of Field Robotics (FIBO), King Mongkut's University of Technology Thonburi (KMUTT)**. Full design iterations, PWM deadzone characterization, and evaluation artifacts are in [`documentation/Presentation.pdf`](./documentation/Presentation.pdf) and [`documentation/6546_Pollapaat_FinalReport.pdf`](./documentation/6546_Pollapaat_FinalReport.pdf).
 
-* **`Z`** : Quit application.
-* **`X`** : Mode 0 (Idle / System Pause).
-* **`C`** : Mode 1 (Aim Only - Tracks target but does not shoot).
-* **`V`** : Mode 2 (Aim + Pulse Click - Tracks and automatically fires).
-
----
-
-## 🧠 AI Models
-
-The `models/` folder contains custom-trained YOLOv5 weights evaluated on a Tesla V100 server.
-
-* **YOLOv5s (Small):** Best for high-speed tracking (~15ms inference).
-* **YOLOv5m (Medium):** The recommended balance of accuracy and latency for PID tracking.
-* **YOLOv5l (Large):** High precision, but introduces latency.
-* *(Note: The YOLOv5x (X-Large) model was omitted from this repository due to file size limits and significant latency impacts >30ms that bottlenecked physical robot control)*.
-
----
-
-🎓 Engineering & Academic Context
-
-This system was originally developed and engineered as part of the **FRA361 - Open Topics** coursework within the Institute of Field Robotics (FIBO). Extensive research documentation regarding the physical prototyping iterations, empirical PWM deadzone calibrations, and dataset augmentation metrics can be found inside the `documentation/` folder and the accompanying `Presentation.pdf`.
-
-* **Lead Engineer:** Pollapaat Suttimala 
----
-
+**Lead Engineer:** Pollapaat Suttimala
