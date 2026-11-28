@@ -9,11 +9,13 @@ def load_model(model_path: str, confidence: float):
     # YOLOv5's file_date checks __file__.stat(), which crashes in PyInstaller
     # because .pyc files inside the zip don't exist as standard files.
     # By mocking Path.stat, we globally bypass this check.
+    import os
     import pathlib
     original_stat = pathlib.Path.stat
-    
+
     # Fix Linux-trained model loading on Windows
-    pathlib.PosixPath = pathlib.WindowsPath
+    if os.name == "nt":
+        pathlib.PosixPath = pathlib.WindowsPath
     
     def safe_stat(self, *args, **kwargs):
         try:

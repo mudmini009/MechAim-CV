@@ -28,7 +28,7 @@ def _print_banner() -> None:
     print("  [F9]  PAUSE / RESUME")
     print("  [Z]   QUIT and save logs")
     print("=" * 55)
-    print("  Model: YOLO8-M")
+    print("  Model: YOLOv5m")
     print("=" * 55)
     print()
 
