@@ -111,6 +111,6 @@ The `models/` folder contains custom-trained YOLOv5 weights evaluated on a Tesla
 
 This system was originally developed and engineered as part of the **FRA361 - Open Topics** coursework within the Institute of Field Robotics (FIBO). Extensive research documentation regarding the physical prototyping iterations, empirical PWM deadzone calibrations, and dataset augmentation metrics can be found inside the `documentation/` folder and the accompanying `Presentation.pdf`.
 
-* **Lead Engineer:** Pollapaat Suttimala
+* **Lead Engineer:** Pollapaat Suttimala 
 ---
 
